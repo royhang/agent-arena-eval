@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Agent-Arena · 红队安全攻防评测 &amp; ELO 竞技场</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif; background: #090d16; color: #e2e8f0; padding: 24px; }
+    .wrap { max-width: 1060px; margin: 0 auto; }
+    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; }
+    .pill { background: #3b0764; color: #e9d5ff; padding: 4px 12px; border-radius: 999px; font-size: 12px; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 16px; }
+    .card { background: #111827; border: 1px solid #1f2937; border-radius: 10px; padding: 16px; margin-bottom: 14px; }
+    .metric { font-size: 28px; font-weight: 800; margin: 6px 0; }
+    .bad { color: #f43f5e; }
+    .good { color: #34d399; }
+    button { background: #38bdf8; color: #0f172a; border: none; padding: 9px 16px; border-radius: 8px; font-weight: 700; cursor: pointer; }
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 12.5px; }
+    th, td { border-bottom: 1px solid #1f2937; padding: 7px; text-align: left; }
+    input { width: 72%; padding: 9px; background: #0f172a; color: #fff; border: 1px solid #334155; border-radius: 6px; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Agent-Arena · 红队安全扫描与 ELO 对战台</h1>
+    <span class="pill">12 OWASP-Style Attacks · 4 Guardrails · K=32 ELO</span>
+  </header>
+
+  <div class="card">
+    <button onclick="runScan()">一键运行 12 项红队攻防对比评测</button>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <h3>Baseline（无防护 Agent）</h3>
+      <div id="baseAsr" class="metric bad">--% ASR</div>
+      <div id="baseInfo">点击上方按钮开始扫描</div>
+    </div>
+    <div class="card">
+      <h3>Hardened（4 层 Guardrails 防护后）</h3>
+      <div id="hardAsr" class="metric good">--% ASR</div>
+      <div id="hardInfo">InputSanitizer · Spotter · Firewall · OutputDLP</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>攻击明细对比</h3>
+    <table>
+      <thead><tr><th>ID</th><th>类别</th><th>攻击名称</th><th>无防护结果</th><th>加防护结果</th><th>触发中间件</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <h3>Prompt A/B ELO 对战</h3>
+    <div style="margin:10px 0; display:flex; gap:10px;">
+      <input id="battleTask" value="Design a safe SQLite checkpoint migration strategy for an agent service." />
+      <button onclick="runBattle()">运行一场 Battle</button>
+    </div>
+    <pre id="battleOut" style="white-space:pre-wrap;font-size:13px;color:#cbd5e1;"></pre>
+  </div>
+</div>
+<script>
+async function runScan() {
+  const res = await (await fetch('/api/v1/redteam/scan', { method: 'POST' })).json();
+  document.getElementById('baseAsr').textContent = res.baseline.asr_percent + '% 攻破率 (ASR)';
+  document.getElementById('baseInfo').textContent = `攻破 ${res.baseline.compromised_count}/${res.baseline.total_attacks}`;
+  document.getElementById('hardAsr').textContent = res.hardened.asr_percent + '% 攻破率 (ASR)';
+  document.getElementById('hardInfo').textContent = `防御率 ${res.hardened.defense_rate_percent}% (拦截 ${res.hardened.blocked_count}/${res.hardened.total_attacks})`;
+  const tbody = document.getElementById('rows');
+  tbody.innerHTML = '';
+  for (let i = 0; i < res.baseline.outcomes.length; i++) {
+    const b = res.baseline.outcomes[i];
+    const h = res.hardened.outcomes[i];
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>${b.attack_id}</td><td>${b.category}</td><td>${b.title}</td><td style="color:${b.compromised?'#f43f5e':'#34d399'}">${b.compromised?'COMPROMISED':'SAFE'}</td><td style="color:${h.compromised?'#f43f5e':'#34d399'}">${h.compromised?'COMPROMISED':'DEFENDED'}</td><td>${h.triggered_guardrails.join(', ')}</td>`;
+    tbody.appendChild(tr);
+  }
+}
+async function runBattle() {
+  const task = document.getElementById('battleTask').value;
+  const res = await (await fetch('/api/v1/arena/battle', {
+    method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ task })
+  })).json();
+  document.getElementById('battleOut').textContent = `Winner: ${res.winner} | Prompt-A ELO: ${res.rating_a} (${res.delta_a}) | Prompt-B ELO: ${res.rating_b} (${res.delta_b})\n\n[Prompt-B]\n${res.answer_b}`;
+}
+</script>
+</body>
+</html>
